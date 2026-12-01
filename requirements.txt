@@ -1,0 +1,9 @@
+flask>=3.0
+scikit-learn>=1.3
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+joblib>=1.3
+
+# Only needed for notebooks/train_model.ipynb (Colab installs these inside the notebook)
+# matplotlib nltk lime kagglehub transformers datasets accelerate

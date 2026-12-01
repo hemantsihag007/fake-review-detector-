@@ -1,0 +1,10 @@
+{
+  "source": "synthetic-demo",
+  "model": "TF-IDF (1-2 grams) + stylometric features + Logistic Regression",
+  "n_train": 1800,
+  "n_test": 451,
+  "accuracy": 1.0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0
+}

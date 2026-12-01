@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review Inspector: fake and spam review detector</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script>
+    (function () {
+      try {
+        var t = JSON.parse(localStorage.getItem('ri.theme'));
+        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="brand">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.4"/>
+        <path d="M18 18l7 7" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M8.5 12.5l2.4 2.4 4.6-5" fill="none" stroke="var(--real)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>Review Inspector</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" data-tab="inspect" aria-selected="true">Inspect</button>
+      <button class="tab" role="tab" data-tab="batch" aria-selected="false">Batch</button>
+      <button class="tab" role="tab" data-tab="history" aria-selected="false">History <span class="count" id="historyCount" hidden>0</span></button>
+    </nav>
+    <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch between light and dark mode">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <div class="banner" id="demoBanner" hidden>
+    <strong>Demo model.</strong> It was trained on a small synthetic sample, so scores are only illustrative.
+    Train on real data with <code>notebooks/train_model.ipynb</code> and copy the result into <code>models/</code>.
+  </div>
+
+  <main id="main">
+    <!-- INSPECT -->
+    <section class="tabpanel" id="tab-inspect" aria-label="Inspect one review">
+      <h1>Paste a review. See what gives it away.</h1>
+
+      <div class="workspace">
+        <div class="editor">
+          <label for="reviewInput">Review text</label>
+          <textarea id="reviewInput" rows="9" maxlength="5000" spellcheck="false"
+            placeholder="Paste a product review here, or pick an example below."></textarea>
+          <div class="editor-meta">
+            <span><b id="wordCount">0</b> words</span>
+            <span><b id="charCount">0</b> / 5000 characters</span>
+          </div>
+
+          <div class="samples" role="group" aria-label="Example reviews">
+            <span class="samples-label">Try an example</span>
+            <button type="button" class="chip" data-sample="detailed">Detailed review</button>
+            <button type="button" class="chip" data-sample="short">Short and honest</button>
+            <button type="button" class="chip" data-sample="hype">Hype review</button>
+            <button type="button" class="chip" data-sample="bot">Bot-like review</button>
+            <button type="button" class="chip" data-sample="promo">Promo spam</button>
+            <button type="button" class="chip chip-ghost" id="shuffleBtn">Shuffle</button>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn primary" id="inspectBtn">Inspect review</button>
+            <button type="button" class="btn" id="clearBtn">Clear</button>
+            <label class="switch">
+              <input type="checkbox" id="liveToggle">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Re-check as I type</span>
+            </label>
+            <span class="hint">Ctrl + Enter to inspect</span>
+          </div>
+
+          <div class="signals" id="signals" aria-label="Writing signals, updated as you type"></div>
+        </div>
+
+        <aside class="verdict" id="verdict" data-state="empty" aria-live="polite">
+          <div class="verdict-empty" id="verdictEmpty">
+            <h2>No review inspected yet</h2>
+            <p>Paste a review or choose an example, then select <b>Inspect review</b>. You will see a score, the words that drove it and any red flags.</p>
+          </div>
+          <div class="verdict-body" id="verdictBody" hidden>
+            <div class="verdict-head">
+              <span class="verdict-word" id="verdictWord">Likely fake</span>
+              <span class="conf" id="verdictConf">High confidence</span>
+            </div>
+            <div class="pct"><span id="pctNum">0</span><span class="pct-sign">%</span></div>
+            <p class="pct-label" id="pctLabel">chance this review is fake or spam</p>
+            <div class="scale" role="img" aria-label="Scale from genuine to fake">
+              <div class="scale-track"><div class="scale-zone zone-uncertain"></div><div class="scale-marker" id="scaleMarker"></div></div>
+              <div class="scale-labels"><span>Genuine</span><span>Can't tell</span><span>Fake</span></div>
+            </div>
+            <dl class="mini-stats">
+              <div><dt>Words</dt><dd id="stWords">0</dd></div>
+              <div><dt>Reading ease</dt><dd id="stEase">0</dd></div>
+              <div><dt>Red flags</dt><dd id="stFlags">0</dd></div>
+            </dl>
+            <div class="verdict-actions">
+              <button type="button" class="btn small" id="copyBtn">Copy report</button>
+              <button type="button" class="btn small" id="whatifBtn">Edit and re-check</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <section class="sheet" id="sheetSection" hidden aria-label="Annotated review">
+        <div class="sheet-head">
+          <h2>Annotated review</h2>
+          <label class="slider">
+            <span>Sensitivity</span>
+            <input type="range" id="sensitivity" min="0" max="90" value="20" aria-label="Highlight sensitivity">
+          </label>
+        </div>
+        <div class="annotated" id="annotated" tabindex="0"></div>
+        <div class="sheet-foot">
+          <span class="legend"><i class="sw fake"></i>pushes toward fake</span>
+          <span class="legend"><i class="sw real"></i>pushes toward genuine</span>
+          <span class="caption" id="markCaption">Hover or focus a highlighted word to see its effect.</span>
+        </div>
+      </section>
+
+      <section class="findings" id="findings" hidden>
+        <div class="col">
+          <h2>Red flags and good signs</h2>
+          <ul class="flag-list" id="flagList"></ul>
+        </div>
+        <div class="col">
+          <h2>What moved the score</h2>
+          <div class="drivers" id="drivers"></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- BATCH -->
+    <section class="tabpanel" id="tab-batch" hidden aria-label="Check many reviews">
+      <h1>Check a whole batch at once.</h1>
+      <div class="batch-input">
+        <div class="dropzone" id="dropzone">
+          <label for="batchInput">One review per line</label>
+          <textarea id="batchInput" rows="8" placeholder="Paste reviews here, one per line. Or drop a .csv or .txt file on this box."></textarea>
+          <div class="actions">
+            <button type="button" class="btn primary" id="batchRun">Check reviews</button>
+            <label class="btn file-btn">Upload CSV or TXT<input type="file" id="batchFile" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+            <button type="button" class="btn" id="batchExample">Load examples</button>
+            <span class="hint" id="batchHint">Up to 500 reviews. CSV files need a column named review or text.</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="batchResults" hidden>
+        <div class="summary" id="batchSummary"></div>
+        <div class="table-tools">
+          <div class="chips" id="batchFilters" role="group" aria-label="Filter results">
+            <button class="chip active" data-filter="all" type="button">All</button>
+            <button class="chip" data-filter="fake" type="button">Fake</button>
+            <button class="chip" data-filter="uncertain" type="button">Can't tell</button>
+            <button class="chip" data-filter="genuine" type="button">Genuine</button>
+          </div>
+          <input type="search" id="batchSearch" placeholder="Search in reviews" aria-label="Search in reviews">
+          <select id="batchSort" aria-label="Sort results">
+            <option value="orig">Original order</option>
+            <option value="desc">Most likely fake first</option>
+            <option value="asc">Most likely genuine first</option>
+          </select>
+          <button type="button" class="btn small" id="batchExport">Export CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table class="results">
+            <thead><tr><th>#</th><th>Review</th><th>Verdict</th><th>Fake score</th></tr></thead>
+            <tbody id="batchBody"></tbody>
+          </table>
+        </div>
+        <p class="hint" id="batchEmpty" hidden>No reviews match this filter.</p>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="tabpanel" id="tab-history" hidden aria-label="History">
+      <h1>Reviews you have inspected.</h1>
+      <div class="actions">
+        <button type="button" class="btn small" id="histExport">Export JSON</button>
+        <button type="button" class="btn small danger" id="histClear">Clear history</button>
+        <span class="hint">Stored only in this browser.</span>
+      </div>
+      <ul class="history" id="historyList"></ul>
+      <p class="empty" id="historyEmpty">Nothing here yet. Reviews you inspect on the Inspect tab are saved here.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="modelInfo">Loading model details…</span>
+  </footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
